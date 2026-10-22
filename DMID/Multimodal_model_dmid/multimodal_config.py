@@ -11,7 +11,7 @@ class MultimodalConfig:
     bert_weight_path: str = "/pytorch/default/best_bert_model_state.bin"
     
     # Model configurations
-    bert_model_name: str = "emilyalsentzer/Bio_ClinicalBERT"
+    bert_model_name: str = "dmis-lab/biobert-v1.1"
     deit_model_name: str = "facebook/deit-base-distilled-patch16-224"
     
     # Feature dimensions
@@ -27,11 +27,13 @@ class MultimodalConfig:
     num_classes: int = 2
     
     # Training parameters
-    batch_size: int = 16
-    learning_rate: float = 1e-4
-    weight_decay: float = 0.01
+    batch_size: int = 32
+    learning_rate: float = 1e-5
+    weight_decay: float = 1e-4
     num_epochs: int = 50
-    patience: int = 5
+    patience: int = 10
+    step_size: int = 6  # StepLR
+    gamma: float = 0.1
     
     # Data parameters
     max_length: int = 512  # For text tokenization

@@ -27,11 +27,13 @@ class MultimodalConfig:
     num_classes: int = 2
     
     # Training parameters
-    batch_size: int = 16
-    learning_rate: float = 1e-4
-    weight_decay: float = 0.01
-    num_epochs: int = 50
-    patience: int = 5
+    batch_size: int = 8
+    learning_rate: float = 2e-6
+    weight_decay: float = 1e-4
+    num_epochs: int = 100
+    patience: int = 10
+    step_size: int = 3  # StepLR
+    gamma: float = 0.1
     
     # Data parameters
     max_length: int = 512  # For text tokenization

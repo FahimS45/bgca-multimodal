@@ -1,10 +1,10 @@
 """Factory function to create the complete multimodal model."""
 
 import torch
-from config import MultimodalConfig
+from multimodal_config import MultimodalConfig
 from model_loaders import load_resnet_model, load_deit_model, load_bert_model
 from fully_connected_network import FullyConnectedNetwork
-from multimodal_model import MultiModalModelGatedCrossAttention
+from multimodal_model import BGCAFusionModel
 
 def create_multimodal_model(config: MultimodalConfig, device: torch.device = None):
     """
@@ -34,13 +34,10 @@ def create_multimodal_model(config: MultimodalConfig, device: torch.device = Non
     )
     
     # Create the complete multimodal model
-    model = MultiModalModelGatedCrossAttention(
-        resnet_model=resnet_model,
-        deit_model=deit_model,
-        text_model=text_model,
-        fc_network=fc_network,
-        resnet_dim=config.resnet_dim,
-        deit_dim=config.deit_dim,
+    model = BGCAFusionModel(
+        resnet_model, deit_model, text_model, fc_network,
+        cnn_dim=config.resnet_dim,
+        vit_dim=config.deit_dim,
         text_dim=config.text_dim,
         hidden_dim=config.hidden_dim
     ).to(device)
@@ -51,7 +48,7 @@ def create_multimodal_model(config: MultimodalConfig, device: torch.device = Non
     
     return model, bert_tokenizer, device
 
-def get_model_info(model: MultiModalModelGatedCrossAttention) -> dict:
+def get_model_info(model: BGCAFusionModel) -> dict:
     """
     Get information about the model architecture.
     
@@ -68,7 +65,7 @@ def get_model_info(model: MultiModalModelGatedCrossAttention) -> dict:
         "total_parameters": total_params,
         "trainable_parameters": trainable_params,
         "frozen_parameters": total_params - trainable_params,
-        "vision_dim": model.vision_dim,
-        "text_dim": model.text_dim,
-        "hidden_dim": model.hidden_dim
+        "vision_dim": model.cnn_proj.out_features,
+        "text_dim": model.text_norm.normalized_shape[0],
+        "hidden_dim": model.text_to_vision.W_q.out_features
     }

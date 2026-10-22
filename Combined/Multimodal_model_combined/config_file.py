@@ -58,7 +58,7 @@ class MultimodalConfig:
     
     def __post_init__(self):
         if self.seeds is None:
-            self.seeds = [42, 77, 7, 101, 314, 2024, 123, 88, 11, 99]
+            self.seeds = [42, 77, 7, 101, 314, 2024, 123, 88, 11, 999]
         
         if self.label_mapping is None:
             self.label_mapping = {'Non-Malignant': 0, 'Malignant': 1}

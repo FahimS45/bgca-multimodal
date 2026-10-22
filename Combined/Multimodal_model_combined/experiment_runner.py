@@ -11,10 +11,10 @@ import copy
 import matplotlib.pyplot as plt
 from typing import List, Tuple, Dict
 
-from config import MultimodalConfig
+from config_file import MultimodalConfig
 from multimodal_utils import set_seed
 from model_loaders import load_densenet_model, load_deit_model, load_bert_model
-from multimodal_model import MultiModalModelGatedCrossAttention
+from multimodal_model import BGCAFusionModel
 from fully_connected_network import FullyConnectedNetwork
 from multimodal_dataset import MultiModalDataset
 from data_preprocessing import preprocess_multimodal_data
@@ -85,13 +85,11 @@ def run_experiments_over_seeds(seed_list: List[int],
 
         # Model and training setup
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        model = MultiModalModelGatedCrossAttention(
-            resnet_model=densenet_model,  # Note: using densenet instead of resnet
-            deit_model=deit_model, 
-            text_model=text_model, 
-            fc_network=fc_network,
-            resnet_dim=config.densenet_dim,
-            deit_dim=config.deit_dim,
+        model = BGCAFusionModel(
+            densenet_model, deit_model, text_model,
+            FullyConnectedNetwork(config.fc_input_dim, config.fc_hidden_dim, config.output_dim),  # new head per seed
+            cnn_dim=config.densenet_dim,
+            vit_dim=config.deit_dim,
             text_dim=config.text_dim,
             hidden_dim=config.hidden_dim
         ).to(device)

@@ -11,9 +11,9 @@ from sklearn.model_selection import train_test_split
 from sklearn.utils.class_weight import compute_class_weight
 from typing import List, Tuple, Dict
 
-from config import MultimodalConfig
-from model_loaders import load_densenet_model, load_deit_model, load_bert_model
-from multimodal_model import MultiModalModel
+from config_file import MultimodalConfig
+from model_loaders_mias import load_densenet_model, load_deit_model, load_bert_model
+from multimodal_model import BGCAFusionModel
 from fully_connected_network import FullyConnectedNetwork
 from multimodal_dataset import MultiModalDataset
 from training_utils import set_seed, train_model, evaluate_model, test_model, bootstrap_ci
@@ -94,7 +94,8 @@ def run_experiments_over_seeds(config: MultimodalConfig, texts: List[str],
         )
 
         # Initialize model
-        model = MultiModalModel(densenet_model, deit_model, text_model, fc_network).to(device)
+        model = BGCAFusionModel(densenet_model, deit_model, text_model, fc_network,
+                                cnn_dim=config.densenet_dim, hidden_dim=config.hidden_dim).to(device)
         criterion = nn.CrossEntropyLoss(weight=class_weights_tensor, label_smoothing=config.label_smoothing)
 
         # Optimizer: only update trainable parameters (attention + fc)
@@ -147,4 +148,7 @@ def run_experiments_over_seeds(config: MultimodalConfig, texts: List[str],
         plt.title(f'Training and Validation Loss (Seed {seed})')
         plt.legend()
         plt.grid(True)
-        plt.tight
+        plt.tight_layout()
+        plt.show()
+
+    return test_reports, test_auc_roc_scores

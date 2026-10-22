@@ -79,7 +79,8 @@ def compute_class_weights(labels: np.ndarray, device: torch.device) -> torch.Ten
     print(f"Class Weights on Device: {class_weights_tensor}")
     return class_weights_tensor
 
-def preprocess_multimodal_data(df: pd.DataFrame, X: List, seed: int = 42) -> Tuple:
+def preprocess_multimodal_data(df: pd.DataFrame, X: List, seed: int = 42,
+                               label_mapping: Dict[str, int] = None) -> Tuple:
     """
     Preprocess multimodal data with proper group-aware splitting for INbreast dataset.
     
@@ -93,6 +94,9 @@ def preprocess_multimodal_data(df: pd.DataFrame, X: List, seed: int = 42) -> Tup
                             texts_val, labels_val, images_val,
                             texts_test, labels_test, images_test)
     """
+    if label_mapping is None:
+        label_mapping = {'Non-Malignant': 0, 'Malignant': 1}
+
     # Step 1: Split dataframe by source
     df_inbreast = df[df['source'] == 'INbreast'].copy()
     df_others = df[df['source'] != 'INbreast'].copy()
@@ -106,7 +110,7 @@ def preprocess_multimodal_data(df: pd.DataFrame, X: List, seed: int = 42) -> Tup
 
     # Step 3: Prepare INbreast variables
     inb_texts = df_inbreast['Generated Sentence'].values  # Updated column name
-    inb_labels = df_inbreast['Class'].values
+    inb_labels = df_inbreast['Class'].map(label_mapping).values
     inb_images = X[:308]  # First 308 images are INbreast
     inb_groups = df_inbreast['report_id'].values
 
@@ -131,7 +135,7 @@ def preprocess_multimodal_data(df: pd.DataFrame, X: List, seed: int = 42) -> Tup
 
     # Step 6: DMID & MIAS Train vs Val split
     texts_others = df_others['Generated Sentence'].values  # Updated column name
-    labels_others = df_others['Class'].values
+    labels_others = df_others['Class'].map(label_mapping).values
     images_others = X[308:]  # Remaining images are DMID + MIAS
 
     texts_others_train_val, texts_others_test, labels_others_train_val, labels_others_test, images_others_train_val, images_others_test = train_test_split(

@@ -1,106 +1,94 @@
-"""Complete Multimodal Model with Gated Cross-Attention for Combined Dataset."""
+"""BGCA-Fusion multimodal model."""
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from gated_cross_attention import GatedCrossAttention
-from fully_connected_network import FullyConnectedNetwork
 
-class MultiModalModelGatedCrossAttention(nn.Module):
-    """
-    Multimodal model combining vision and text modalities using 
-    bidirectional gated cross-attention mechanism.
-    
-    The model processes images through both DenseNet121 and DeiT models,
-    processes text through BERT, and fuses the modalities using
-    bidirectional gated cross-attention before final classification.
-    
-    Updated for combined dataset (DMID + INbreast + MIAS).
-    """
-    
-    def __init__(self, resnet_model: nn.Module, deit_model: nn.Module, 
-                 text_model: nn.Module, fc_network: FullyConnectedNetwork,
-                 resnet_dim: int = 1024, deit_dim: int = 768, 
-                 text_dim: int = 768, hidden_dim: int = 512):
-        """
-        Initialize the Multimodal Model.
-        
-        Args:
-            resnet_model: Pre-trained DenseNet121 model (named resnet for compatibility)
-            deit_model: Pre-trained DeiT model
-            text_model: Pre-trained BERT model
-            fc_network: Fully connected network for final classification
-            resnet_dim: DenseNet feature dimension (1024 for DenseNet121)
-            deit_dim: DeiT feature dimension
-            text_dim: Text (BERT) feature dimension
-            hidden_dim: Hidden dimension for fusion
-        """
-        super(MultiModalModelGatedCrossAttention, self).__init__()
-        
-        # Store pre-trained models
-        self.resnet_model = resnet_model  # Actually DenseNet121
-        self.deit_model = deit_model
+
+class BGCAFusionModel(nn.Module):
+    """Feature-level vision ensemble (CNN + ViT tokens) -> BGCA -> classifier."""
+
+    def __init__(self, cnn_model, vit_model, text_model, fc_network,
+                 cnn_dim=1024, vit_dim=768, text_dim=768, hidden_dim=512,
+                 vit_distilled=True, freeze_encoders=True,
+                 dropout=0.0, gate_bias=1.0):
+        super().__init__()
+        self.cnn_model = cnn_model
+        self.vit_model = vit_model
         self.text_model = text_model
-        
-        # Store dimensions
-        self.resnet_dim = resnet_dim  # DenseNet121 classifier input features = 1024
-        self.deit_dim = deit_dim
-        self.text_dim = text_dim
-        self.hidden_dim = hidden_dim
-        
-        # Final classification network
-        self.fc_network = fc_network
-        
-        # Combined vision dimension
-        self.vision_dim = self.resnet_dim + self.deit_dim
+        self.fc_network = fc_network          # input size = 2 * hidden_dim
+        self.vit_distilled = vit_distilled
+        self.freeze_encoders = freeze_encoders
 
-        # Bidirectional gated cross attention
-        self.text_to_vision = GatedCrossAttention(
-            query_dim=self.text_dim, 
-            context_dim=self.vision_dim, 
-            hidden_dim=self.hidden_dim
-        )
-        self.vision_to_text = GatedCrossAttention(
-            query_dim=self.vision_dim, 
-            context_dim=self.text_dim, 
-            hidden_dim=self.hidden_dim
-        )
+        # Feature-level vision ensemble
+        self.cnn_proj = nn.Linear(cnn_dim, vit_dim)
+        self.cnn_type = nn.Parameter(torch.zeros(1, 1, vit_dim))
+        self.vit_type = nn.Parameter(torch.zeros(1, 1, vit_dim))
+        self.vision_norm = nn.LayerNorm(vit_dim)
+        self.text_norm = nn.LayerNorm(text_dim)
 
-    def forward(self, image_input: torch.Tensor, input_ids: torch.Tensor, 
-                attention_mask: torch.Tensor) -> torch.Tensor:
-        """
-        Forward pass of the multimodal model.
-        
-        Args:
-            image_input: Input images of shape [B, C, H, W]
-            input_ids: Tokenized text input of shape [B, seq_len]
-            attention_mask: Attention mask for text input of shape [B, seq_len]
-            
-        Returns:
-            Classification logits of shape [B, num_classes]
-        """
-        # Extract image features from both vision models
-        densenet_features = self.resnet_model(image_input)       # [B, 1024] - DenseNet121
-        deit_features = self.deit_model(image_input).logits      # [B, 768] - DeiT
-        
-        # Concatenate vision features
-        vision_features = torch.cat([densenet_features, deit_features], dim=1)  # [B, 1792]
+        # BGCA: both directions
+        self.text_to_vision = GatedCrossAttention(text_dim, vit_dim, hidden_dim, dropout, gate_bias)
+        self.vision_to_text = GatedCrossAttention(vit_dim, text_dim, hidden_dim, dropout, gate_bias)
 
-        # Extract text features from [CLS] token of last hidden state
-        text_outputs = self.text_model(
-            input_ids=input_ids,
-            attention_mask=attention_mask,
-            output_hidden_states=True,
-            return_dict=True
-        )
-        text_features = text_outputs.hidden_states[-1][:, 0, :]  # [B, 768]
+    def train(self, mode=True):
+        # frozen encoders stay in eval mode (no BatchNorm updates, no dropout)
+        super().train(mode)
+        if self.freeze_encoders:
+            for enc in (self.cnn_model, self.vit_model, self.text_model):
+                enc.eval()
+        return self
 
-        # Apply bidirectional gated cross attention
-        enhanced_text = self.text_to_vision(text_features, vision_features)     # [B, 512]
-        enhanced_vision = self.vision_to_text(vision_features, text_features)   # [B, 512]
+    def cnn_tokens(self, x):
+        # final conv feature map [B, C, H, W] -> [B, H*W, C]
+        m = self.cnn_model
+        if hasattr(m, "features"):                 # torchvision DenseNet
+            fmap = F.relu(m.features(x))
+        elif hasattr(m, "layer4"):                 # torchvision ResNet
+            x = m.maxpool(m.relu(m.bn1(m.conv1(x))))
+            fmap = m.layer4(m.layer3(m.layer2(m.layer1(x))))
+        else:                                      # timm models
+            fmap = m.forward_features(x)
+        return fmap.flatten(2).transpose(1, 2)
 
-        # Concatenate enhanced features for final fusion
-        fused_features = torch.cat([enhanced_text, enhanced_vision], dim=1)     # [B, 1024]
+    def vit_tokens(self, x):
+        out = self.vit_model(pixel_values=x, output_hidden_states=True, return_dict=True)
+        return out.hidden_states[-1]               # class token(s) first, then patches
 
-        # Final classification
-        output = self.fc_network(fused_features)
-        return output
+    def text_tokens(self, input_ids, attention_mask):
+        out = self.text_model(input_ids=input_ids, attention_mask=attention_mask,
+                              output_hidden_states=True, return_dict=True)
+        return out.hidden_states[-1]
+
+    def encode(self, image_input, input_ids, attention_mask):
+        with torch.set_grad_enabled(not self.freeze_encoders and self.training):
+            cnn = self.cnn_tokens(image_input)
+            vit = self.vit_tokens(image_input)
+            txt = self.text_tokens(input_ids, attention_mask)
+
+        x_v = torch.cat([self.cnn_proj(cnn) + self.cnn_type,
+                         vit + self.vit_type], dim=1)                # [B, N_c + N_d, d_v]
+        self.n_cnn = cnn.shape[1]
+        return self.vision_norm(x_v), self.text_norm(txt)
+
+    def vision_summary(self, y_vt):
+        n = self.n_cnn
+        cnn_sum = y_vt[:, :n, :].mean(dim=1)
+        vit_sum = (0.5 * (y_vt[:, n, :] + y_vt[:, n + 1, :])        # CLS + DIST
+                   if self.vit_distilled else y_vt[:, n, :])
+        return 0.5 * (cnn_sum + vit_sum)
+
+    def forward(self, image_input, input_ids, attention_mask, return_attn=False):
+        x_v, x_t = self.encode(image_input, input_ids, attention_mask)
+
+        y_tv, a_tv, z_tv = self.text_to_vision(x_t, x_v)                               # [B, L, H]
+        y_vt, a_vt, z_vt = self.vision_to_text(x_v, x_t, context_mask=attention_mask)  # [B, N_v, H]
+
+        fused = torch.cat([y_tv[:, 0, :], self.vision_summary(y_vt)], dim=1)        
+        logits = self.fc_network(fused)
+
+        if return_attn:
+            return logits, {"t2v_attn": a_tv, "v2t_attn": a_vt,
+                            "t2v_gate": z_tv, "v2t_gate": z_vt}
+        return logits

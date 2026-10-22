@@ -2,7 +2,7 @@
 
 import torch
 import os
-from config import MultimodalConfig
+from config_file import MultimodalConfig
 from data_preprocessing import load_data, compute_class_weights
 from fully_connected_network import FullyConnectedNetwork
 from experiment_runner import run_experiments_over_seeds

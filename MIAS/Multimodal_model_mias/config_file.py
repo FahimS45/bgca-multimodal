@@ -22,10 +22,10 @@ class MultimodalConfig:
     densenet_dim: int = 1024
     deit_dim: int = 768
     text_dim: int = 768
-    hidden_dim: int = 768
+    hidden_dim: int = 512
     
     # Network architecture
-    fc_input_dim: int = 1024 + 768 + 768  # enhanced_text + enhanced_vision + vision_features[:, :1024]
+    fc_input_dim: int = 1024  # BGCA fused vector: 2 * hidden_dim
     fc_hidden_dim: int = 512
     output_dim: int = 2
     

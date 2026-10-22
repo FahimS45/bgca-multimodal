@@ -2,6 +2,7 @@
 
 import torch
 from torch.utils.data import Dataset
+import numpy as np
 from PIL import Image
 from typing import List, Any, Dict
 
@@ -54,6 +55,8 @@ class MultiModalDataset(Dataset):
         """
         # Process image data
         image = self.image_data[idx]
+        if isinstance(image, np.ndarray):  # np.concatenate turns PIL images into arrays
+            image = Image.fromarray(image.astype(np.uint8))
         if self.transform:
             image = self.transform(image)
         
