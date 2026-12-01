@@ -64,3 +64,5 @@ pytest-cov>=3.0.0
 black>=22.6.0
 flake8>=5.0.0
 isort>=5.10.0
+# Demo app
+streamlit>=1.46
